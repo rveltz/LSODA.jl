@@ -41,7 +41,7 @@ function DiffEqBase.__solve(
     tstops=Float64[],
     d_discontinuities=Float64[],
     saveat = Float64[], maxiters = Int(1.0e5),
-    dtmin=0.0, dtmax=0.0,
+    dt=0.0, dtmin=0.0, dtmax=0.0,
     callback=nothing,
     timeseries_errors=true,
     save_everystep=isempty(saveat),
@@ -166,11 +166,11 @@ function DiffEqBase.__solve(
         rtol = copy(reltol)
     end
 
-    GC.@preserve comfun atol rtol begin
+    opt = lsoda_opt_t(mxstep = maxiters)
+    GC.@preserve comfun atol rtol opt begin
 
     global ___ref = comfun
 
-    opt = lsoda_opt_t(mxstep = maxiters)
     opt.ixpr = 0
     opt.rtol = pointer(rtol)
     opt.atol = pointer(atol)
@@ -193,12 +193,17 @@ function DiffEqBase.__solve(
 
     ch = ContextHandle(ctx)
 
-    lsoda_prepare(ctx,opt)
-
+    if lsoda_prepare(ctx,opt) == 0
+        retcode = SciMLBase.ReturnCode.InitialFailure
+    else
+        # liblsoda clears h0 during preparation of a fresh context.
+        opt.h0 = isnothing(dt) ? 0.0 : Float64(dt)
+        retcode = SciMLBase.ReturnCode.Success
+    end
     tstop_idx = 1
-    retcode = SciMLBase.ReturnCode.Success
 
     for k in 2:length(all_targets)
+        retcode == SciMLBase.ReturnCode.Success || break
         ttmp[1] = all_targets[k]
         is_save_point = all_targets[k] in save_set
         is_tstop = all_targets[k] in tstops_set
@@ -287,7 +292,6 @@ function DiffEqBase.__solve(
                 end
             end
         end
-        retcode == SciMLBase.ReturnCode.Success || break
     end
 
     ### Finishing Routine
