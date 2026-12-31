@@ -89,7 +89,13 @@ end
 
 # An empty CallbackSet means no callbacks; a real callback is still refused.
 prob = prob_ode_linear
-sol = solve(prob, lsoda(), callback = SciMLBase.CallbackSet())
+empty_callbacks = SciMLBase.CallbackSet()
+sol = solve(prob, lsoda(), callback = empty_callbacks)
 @test sol.retcode == ReturnCode.Success
 cb = SciMLBase.DiscreteCallback((u, t, integrator) -> false, integrator -> nothing)
 @test_throws ErrorException solve(prob, lsoda(), callback = cb)
+
+empty_prob = SciMLBase.remake(prob; callback = empty_callbacks)
+@test solve(empty_prob, lsoda()).retcode == ReturnCode.Success
+callback_prob = SciMLBase.remake(prob; callback = cb)
+@test_throws ErrorException solve(callback_prob, lsoda())
